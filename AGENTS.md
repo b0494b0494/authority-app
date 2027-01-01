@@ -13,7 +13,7 @@ Read `openspec/project.md` first. Behaviour is defined in `openspec/specs/`.
 
 Add the request to `backend/evals/cases.json` first, so the failure is recorded, then fix the prompt,
 tool description or check. `cd backend && EVAL_LIVE=1 go test ./internal/agent -run TestEval -v`
-grades the real model. It costs money, so ask the owner before running it.
+grades the real model. With Claude it costs money, so ask the owner before running it.
 
 ## Invariants
 

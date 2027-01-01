@@ -1,0 +1,4 @@
+- [x] Provider selection and Ollama client
+- [x] Optional compose service, docs, specs
+- [x] Request shape tests
+- [ ] Live eval with a local model

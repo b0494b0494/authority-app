@@ -18,6 +18,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET to at least 32 random characters}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AGENT_MODEL: ${AGENT_MODEL:-}
+      AGENT_PROVIDER: ${AGENT_PROVIDER:-}
     volumes:
       - ./backend:/app
     depends_on:
@@ -31,3 +32,19 @@ services:
     environment:
       OPENFGA_PLAYGROUND_ENABLED: "false"
     command: run
+
+  # Local LLM, started only with: docker compose --profile local-llm up
+  ollama:
+    image: ollama/ollama:0.40.26
+    profiles: [local-llm]
+    # For running the backend outside Docker: OLLAMA_URL=http://localhost:11434
+    ports:
+      - "127.0.0.1:11434:11434"
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "8192" # the default is too small for the tools and file list
+    volumes:
+      - ollama:/root/.ollama
+    cpus: 4 # leave the host responsive
+
+volumes:
+  ollama:

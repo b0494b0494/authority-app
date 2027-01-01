@@ -19,14 +19,14 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const agentTimeout = 2 * time.Minute
-
 type Deps struct {
 	Auth        *service.Auth
 	Resources   *service.Resources
 	Permissions *service.Permissions
 	Agent       *agent.Agent // nil when no model is configured
-	Origin      string
+	// AgentTimeout bounds one assistant request.
+	AgentTimeout time.Duration
+	Origin       string
 }
 
 func fail(c *gin.Context, err error) {
@@ -157,7 +157,7 @@ func NewRouter(d Deps) *gin.Engine {
 	var running sync.Map
 	auth.POST("/agent", func(c *gin.Context) {
 		if d.Agent == nil {
-			fail(c, apperr.New(503, "the assistant is not configured (set ANTHROPIC_API_KEY)"))
+			fail(c, apperr.New(503, "the assistant is not configured (set ANTHROPIC_API_KEY or AGENT_PROVIDER=ollama)"))
 			return
 		}
 		var in struct {
@@ -173,7 +173,7 @@ func NewRouter(d Deps) *gin.Engine {
 			return
 		}
 		defer running.Delete(user.ID)
-		ctx, cancel := context.WithTimeout(c.Request.Context(), agentTimeout)
+		ctx, cancel := context.WithTimeout(c.Request.Context(), d.AgentTimeout)
 		defer cancel()
 		res, err := d.Agent.Run(ctx, user, in.Message)
 		if err != nil {
