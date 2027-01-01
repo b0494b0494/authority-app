@@ -38,6 +38,8 @@ sequenceDiagram
 ```
 
 The model has no tool that changes permissions, and its tools act only as the signed-in user.
+It proposes a change only for a directory or file your request names, so that a guess is not offered
+for approval: say `guide` or `guide.md`, not "that file".
 A request is limited to 2000 bytes, 8 model turns, 10 proposals and 2 minutes (10 minutes with a
 local model). Each user can run one request at a time.
 

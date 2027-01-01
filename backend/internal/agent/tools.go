@@ -5,12 +5,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
+	"strings"
+	"unicode/utf8"
 
 	"authority-app/backend/internal/apperr"
 	"authority-app/backend/internal/models"
 	"authority-app/backend/internal/service"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -46,7 +50,7 @@ func toolParams() []anthropic.BetaToolUnionParam {
 		tool("list_resources", "List the paths of the directories and files the user can read.", map[string]any{}),
 		tool("get_permissions", "List the direct grants on a resource the user owns. Grants inherited from parent directories are not included.",
 			map[string]any{"resource_id": str(resourceRef)}, "resource_id"),
-		tool("propose_change", "Propose granting or revoking access. The user must approve it before anything changes.",
+		tool("propose_change", "Propose granting or revoking access. The user must approve it before anything changes. Call it only for a resource the user's message names; if it names none, ask which one.",
 			map[string]any{
 				"action":      str("what to do", models.ActionGrant, models.ActionRevoke),
 				"username":    str("the person whose access changes"),
@@ -58,8 +62,9 @@ func toolParams() []anthropic.BetaToolUnionParam {
 }
 
 // call runs one tool and returns the text for the model and whether it failed.
-func (t Tools) call(ctx context.Context, user *models.User, name string, input []byte, res *Result) (string, bool) {
-	out, err := t.run(ctx, user, name, input, res)
+// request is the user's own message.
+func (t Tools) call(ctx context.Context, user *models.User, request, name string, input []byte, res *Result) (string, bool) {
+	out, err := t.run(ctx, user, request, name, input, res)
 	if err != nil {
 		_, msg := apperr.Public(err)
 		return msg, true
@@ -71,7 +76,7 @@ func (t Tools) call(ctx context.Context, user *models.User, name string, input [
 	return string(b), false
 }
 
-func (t Tools) run(ctx context.Context, user *models.User, name string, input []byte, res *Result) (any, error) {
+func (t Tools) run(ctx context.Context, user *models.User, request, name string, input []byte, res *Result) (any, error) {
 	switch name {
 	case "list_resources":
 		all, err := t.Resources.Visible(ctx, user)
@@ -101,6 +106,14 @@ func (t Tools) run(ctx context.Context, user *models.User, name string, input []
 		id, err := t.resolve(ctx, user, arg)
 		if err != nil {
 			return nil, err
+		}
+		r, err := t.Resources.Owned(ctx, user, id)
+		if err != nil {
+			return nil, err
+		}
+		if !names(request, r.Path) {
+			return nil, apperr.New(400, "not proposed: the user's message does not name "+r.Path+
+				". Do not guess: ask the user which directory or file they mean.")
 		}
 		in.ResourceID = id
 		p, err := t.Permissions.Propose(ctx, user, in)
@@ -136,6 +149,17 @@ func listed(all []models.Resource) []listedResource {
 		out = append(out, l)
 	}
 	return out
+}
+
+// names reports whether request mentions the resource at p by its own name, with or
+// without extension. Small models pick a resource when the request names none,
+// whatever the prompt says.
+func names(request, p string) bool {
+	fold := func(s string) string { return strings.ToLower(norm.NFC.String(s)) }
+	request, name := fold(request), fold(path.Base(p))
+	stem := strings.TrimSuffix(name, path.Ext(name))
+	// A one-letter stem such as the "a" of a.txt would match almost any sentence.
+	return strings.Contains(request, name) || utf8.RuneCountInString(stem) > 1 && strings.Contains(request, stem)
 }
 
 // resourceArg also takes "resource", a name small models often use instead of "resource_id".

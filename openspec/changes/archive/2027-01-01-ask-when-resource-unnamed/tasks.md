@@ -1,0 +1,5 @@
+- [x] Offline eval case: a guessed resource yields no proposal
+- [x] Check in `propose_change`, with a unit test
+- [x] Tool description says when not to call it
+- [x] Update the spec and archive
+- [ ] Grade with `eval-local` several times
