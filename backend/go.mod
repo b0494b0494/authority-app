@@ -11,7 +11,7 @@ require (
 	github.com/openfga/go-sdk v0.7.3
 	golang.org/x/crypto v0.62.0
 	gorm.io/driver/sqlite v1.6.0
-	gorm.io/gorm v1.31.0
+	gorm.io/gorm v1.31.2
 )
 
 require (
