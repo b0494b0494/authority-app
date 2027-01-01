@@ -18,19 +18,31 @@ Built with Go (Gin, GORM, SQLite), Next.js (React, Material UI), OpenFGA, and Cl
 sequenceDiagram
     actor User
     participant App as Backend
-    participant Claude
+    participant LLM as Model (Claude or local)
     participant FGA as OpenFGA
     User->>App: "Let bob read handbook/public"
-    App->>Claude: request and tools
-    Claude->>App: list_resources, propose_change
-    App->>FGA: check what the user may see and manage
-    App-->>User: pending proposal
-    User->>App: Approve
-    App->>FGA: check ownership again, write the grant
+    App->>LLM: request and tool definitions
+    loop until the model answers without a tool call (at most 8 turns)
+        LLM->>App: list_resources, get_permissions or propose_change
+        App->>FGA: check what the user may read or owns
+        Note over App: propose_change only saves a pending proposal
+        App-->>LLM: tool result or error
+    end
+    LLM-->>App: reply
+    App-->>User: reply and pending proposals
+    User->>App: Approve or Reject
+    opt Approve
+        App->>FGA: check ownership and current grants again
+        App->>FGA: write or delete the grant
+    end
 ```
 
 The model has no tool that changes permissions, and its tools act only as the signed-in user.
-A request is limited to 2000 bytes, 8 model turns, 10 proposals and 2 minutes.
+A request is limited to 2000 bytes, 8 model turns, 10 proposals and 2 minutes (10 minutes with a
+local model). Each user can run one request at a time.
+
+Only direct grants can be revoked. If access is inherited from a parent directory you own, the
+assistant is told which one. Revoking there also removes access to everything else under it.
 
 With Claude, your request and the names of resources you can read are sent to the Claude API,
 which is billed to your API account. With a [local model](#local-model) they stay on your machine.
@@ -52,6 +64,7 @@ docker compose up --build
 
 Open <http://localhost:3000>. Register two users (say `alice` and `bob`), log in as `alice`,
 upload a zip, then ask: "let bob read handbook/public" (use a folder from your zip).
+Usernames are 3-32 characters of `a-z`, `A-Z`, `0-9`, `_`, `.` and `-`; passwords are 8-72 bytes.
 
 ## Local model
 
@@ -170,8 +183,7 @@ agents alike, is in [`AGENTS.md`](AGENTS.md).
 
 ## Dependency updates
 
-Dependabot proposes updates weekly, and CI runs on each one. TypeScript 7 does not pass CI yet, so the
-project stays on TypeScript 5.
+Dependabot proposes updates weekly, and CI runs on each one.
 
 ## Known limits
 
