@@ -106,7 +106,7 @@ All routes except `/register`, `/login` and `/ping` need `Authorization: Bearer 
 
 ## Development
 
-You need Go 1.27, Node.js 24 and Docker. The backend uses cgo, so a C compiler is needed.
+You need Go 1.27, Node.js 24 or later, and Docker. The backend uses cgo, so a C compiler is needed.
 To run without building the images:
 
 ```bash
@@ -153,6 +153,23 @@ cd backend && EVAL_LIVE=1 AGENT_PROVIDER=ollama OLLAMA_URL=http://localhost:1143
 
 Behaviour is specified in [`openspec/`](openspec/). The loop for changes, for people and coding
 agents alike, is in [`AGENTS.md`](AGENTS.md).
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `backend/internal/agent` | Agent loop, tools, model providers, evals |
+| `backend/internal/service` | Accounts, uploads, permissions and proposals |
+| `backend/internal/authz` | OpenFGA client and its in-memory stand-in for tests |
+| `backend/internal/api` | HTTP routes |
+| `frontend/src/app` | Next.js UI |
+| `openspec` | Specs and change records |
+| `scripts/check.sh` | The check that you and CI run |
+
+## Dependency updates
+
+Dependabot proposes updates weekly, and CI runs on each one. TypeScript 7 does not pass CI yet, so the
+project stays on TypeScript 5.
 
 ## Known limits
 
