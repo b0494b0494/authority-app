@@ -149,6 +149,8 @@ To grade a local model, which is free but slow:
 cd backend && EVAL_LIVE=1 AGENT_PROVIDER=ollama OLLAMA_URL=http://localhost:11434 go test ./internal/agent -run TestEval -v -timeout 60m
 ```
 
+To run that without using your own machine, start the `eval-local` workflow from the Actions tab.
+
 ### Specs
 
 Behaviour is specified in [`openspec/`](openspec/). The loop for changes, for people and coding
