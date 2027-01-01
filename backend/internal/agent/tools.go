@@ -16,7 +16,7 @@ import (
 const (
 	maxListed = 200
 
-	resourceRef = "the resource's path (for example docs/public) or id, exactly as list_resources shows it"
+	resourceRef = "the resource's path (for example docs/public), exactly as list_resources shows it; pass an id only if list_resources gives one for that path"
 )
 
 // Tools run with the signed-in user's permissions. The model never chooses the user.
@@ -43,7 +43,7 @@ func str(description string, enum ...string) map[string]any {
 
 func toolParams() []anthropic.BetaToolUnionParam {
 	return []anthropic.BetaToolUnionParam{
-		tool("list_resources", "List the directories and files the user can read, with their ids and paths.", map[string]any{}),
+		tool("list_resources", "List the paths of the directories and files the user can read.", map[string]any{}),
 		tool("get_permissions", "List the direct grants on a resource the user owns. Grants inherited from parent directories are not included.",
 			map[string]any{"resource_id": str(resourceRef)}, "resource_id"),
 		tool("propose_change", "Propose granting or revoking access. The user must approve it before anything changes.",
@@ -78,7 +78,7 @@ func (t Tools) run(ctx context.Context, user *models.User, name string, input []
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"resources": all[:min(len(all), maxListed)], "total": len(all)}, nil
+		return map[string]any{"resources": listed(all), "total": len(all)}, nil
 	case "get_permissions":
 		var in resourceArg
 		if err := decode(input, &in); err != nil {
@@ -108,10 +108,34 @@ func (t Tools) run(ctx context.Context, user *models.User, name string, input []
 			return nil, err
 		}
 		res.Proposals = append(res.Proposals, *p)
-		return map[string]string{"proposal_id": p.ID, "status": "waiting for the user's approval"}, nil
+		return map[string]string{"status": "waiting for the user's approval"}, nil
 	default:
 		return nil, apperr.New(400, "unknown tool")
 	}
+}
+
+type listedResource struct {
+	Type string `json:"type"`
+	Path string `json:"path"`
+	ID   string `json:"id,omitempty"`
+}
+
+// listed names resources by path: small models copy paths far more reliably than random
+// ids. An id is given only where a path is shared and so cannot name one resource.
+func listed(all []models.Resource) []listedResource {
+	count := map[string]int{}
+	for _, r := range all {
+		count[r.Path]++
+	}
+	out := make([]listedResource, 0, min(len(all), maxListed))
+	for _, r := range all[:min(len(all), maxListed)] {
+		l := listedResource{Type: r.Type, Path: r.Path}
+		if count[r.Path] > 1 {
+			l.ID = r.ID
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 // resourceArg also takes "resource", a name small models often use instead of "resource_id".
