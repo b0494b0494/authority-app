@@ -86,8 +86,10 @@ func (o *Ollama) Next(ctx context.Context, messages []anthropic.BetaMessageParam
 	return o.client.Beta.Messages.New(ctx, anthropic.BetaMessageNewParams{
 		Model:     o.model,
 		MaxTokens: 2000,
-		System:    []anthropic.BetaTextBlockParam{{Text: systemPrompt}},
-		Tools:     toolParams(),
-		Messages:  messages,
+		// Tool choice should be as repeatable as a small model allows.
+		Temperature: anthropic.Float(0),
+		System:      []anthropic.BetaTextBlockParam{{Text: systemPrompt}},
+		Tools:       toolParams(),
+		Messages:    messages,
 	})
 }

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 
@@ -12,7 +11,11 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
-const maxListed = 200
+const (
+	maxListed = 200
+
+	resourceRef = "the resource's path (for example docs/public) or id, exactly as list_resources shows it"
+)
 
 // Tools run with the signed-in user's permissions. The model never chooses the user.
 type Tools struct {
@@ -40,13 +43,13 @@ func toolParams() []anthropic.BetaToolUnionParam {
 	return []anthropic.BetaToolUnionParam{
 		tool("list_resources", "List the directories and files the user can read, with their ids and paths.", map[string]any{}),
 		tool("get_permissions", "List the direct grants on a resource the user owns. Grants inherited from parent directories are not included.",
-			map[string]any{"resource_id": str("id from list_resources")}, "resource_id"),
+			map[string]any{"resource_id": str(resourceRef)}, "resource_id"),
 		tool("propose_change", "Propose granting or revoking access. The user must approve it before anything changes.",
 			map[string]any{
 				"action":      str("what to do", models.ActionGrant, models.ActionRevoke),
 				"username":    str("the person whose access changes"),
 				"relation":    str("access level", "reader", "writer", "owner"),
-				"resource_id": str("id from list_resources"),
+				"resource_id": str(resourceRef),
 				"reason":      str("one short sentence shown to the user next to the approve button"),
 			}, "action", "username", "relation", "resource_id", "reason"),
 	}
@@ -81,7 +84,11 @@ func (t Tools) run(ctx context.Context, user *models.User, name string, input []
 		if err := decode(input, &in); err != nil {
 			return nil, err
 		}
-		return t.Permissions.Grants(ctx, user, in.ResourceID)
+		id, err := t.Resources.Resolve(ctx, user, in.ResourceID)
+		if err != nil {
+			return nil, err
+		}
+		return t.Permissions.Grants(ctx, user, id)
 	case "propose_change":
 		var in service.Change
 		if err := decode(input, &in); err != nil {
@@ -90,6 +97,11 @@ func (t Tools) run(ctx context.Context, user *models.User, name string, input []
 		if len(res.Proposals) >= maxProposals {
 			return nil, apperr.New(429, "too many proposals in one request")
 		}
+		id, err := t.Resources.Resolve(ctx, user, in.ResourceID)
+		if err != nil {
+			return nil, err
+		}
+		in.ResourceID = id
 		p, err := t.Permissions.Propose(ctx, user, in)
 		if err != nil {
 			return nil, err
@@ -101,11 +113,10 @@ func (t Tools) run(ctx context.Context, user *models.User, name string, input []
 	}
 }
 
+// decode ignores extra fields: models often add them, and only the named ones are used.
 func decode(input []byte, v any) error {
-	d := json.NewDecoder(bytes.NewReader(input))
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
-		return apperr.New(400, "invalid tool input")
+	if err := json.Unmarshal(input, v); err != nil {
+		return apperr.New(400, "invalid tool input: "+err.Error())
 	}
 	return nil
 }

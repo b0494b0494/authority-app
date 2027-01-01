@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"path"
 	"strings"
 	"unicode/utf8"
 
@@ -89,7 +90,8 @@ func (s *Permissions) validate(ctx context.Context, user *models.User, c Change)
 	case c.Action == models.ActionGrant && has:
 		return nil, none, apperr.New(409, "that grant already exists")
 	case c.Action == models.ActionRevoke && !has:
-		return nil, none, apperr.New(409, "no direct grant to revoke (it may be inherited from a parent directory)")
+		return nil, none, apperr.New(409, "no direct "+c.Relation+" grant for "+c.Username+" on "+r.Path+
+			"; check you chose the right resource, the grant may be on "+path.Dir(r.Path))
 	case c.Action == models.ActionRevoke && c.Username == user.Username && c.Relation == "owner":
 		return nil, none, apperr.New(409, "you cannot revoke your own ownership")
 	}
