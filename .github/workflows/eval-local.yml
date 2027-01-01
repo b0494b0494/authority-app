@@ -47,6 +47,6 @@ jobs:
           {
             echo "### Evals with $MODEL"
             echo '```'
-            grep -E -- '--- (PASS|FAIL|SKIP)|proposals =|reply:' eval.txt || echo "no results"
+            grep -E -- '--- (PASS|FAIL|SKIP)|proposals =|reply:|trace ' eval.txt || echo "no results"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

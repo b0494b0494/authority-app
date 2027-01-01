@@ -89,5 +89,6 @@ func (o *Ollama) Next(ctx context.Context, messages []anthropic.BetaMessageParam
 		System:    []anthropic.BetaTextBlockParam{{Text: systemPrompt}},
 		Tools:     toolParams(),
 		Messages:  messages,
-	})
+		// Tool choice should be as repeatable as a small model allows.
+	}, option.WithJSONSet("temperature", 0))
 }

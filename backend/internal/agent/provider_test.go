@@ -55,6 +55,9 @@ func TestOllamaRequestShape(t *testing.T) {
 			t.Errorf("sent %s", field)
 		}
 	}
+	if v, ok := body["temperature"]; !ok || v != float64(0) {
+		t.Errorf("temperature %v", v)
+	}
 	if body["model"] != "qwen3:1.7b" {
 		t.Errorf("model %v", body["model"])
 	}

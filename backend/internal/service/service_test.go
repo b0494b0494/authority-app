@@ -3,6 +3,7 @@ package service_test
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	"authority-app/backend/internal/authz"
@@ -107,5 +108,29 @@ func TestUsernamesCannotInjectIntoObjectNames(t *testing.T) {
 		if w.Auth.Register(name, testkit.Password) == nil {
 			t.Errorf("%q accepted", name)
 		}
+	}
+}
+
+// A revoke aimed below the grant says where the grant is, without moving it there.
+func TestRevokeBelowTheGrantNamesTheParent(t *testing.T) {
+	w := testkit.New(t)
+	alice := w.User(t, "alice")
+	w.User(t, "carol")
+	files := w.Upload(t, alice, "docs.zip", "public/guide.md")
+	grant := []authz.Tuple{{User: "user:carol", Relation: "writer", Object: files["docs/public"].Object()}}
+	if err := w.FGA.Write(ctx, grant, nil); err != nil {
+		t.Fatal(err)
+	}
+	revoke := service.Change{Action: models.ActionRevoke, Username: "carol", Relation: "writer", ResourceID: files["docs/public/guide.md"].ID}
+	p, err := w.Permissions.Propose(ctx, alice, revoke)
+	if p != nil && err == nil {
+		t.Fatal("proposed a revoke with nothing to remove")
+	}
+	if !strings.Contains(err.Error(), `resource_id "docs/public"`) {
+		t.Fatalf("error does not name the parent: %v", err)
+	}
+	revoke.Relation = "reader"
+	if _, err := w.Permissions.Propose(ctx, alice, revoke); err == nil || strings.Contains(err.Error(), "parent") {
+		t.Fatalf("named a parent that has no such grant: %v", err)
 	}
 }

@@ -89,11 +89,38 @@ func (s *Permissions) validate(ctx context.Context, user *models.User, c Change)
 	case c.Action == models.ActionGrant && has:
 		return nil, none, apperr.New(409, "that grant already exists")
 	case c.Action == models.ActionRevoke && !has:
-		return nil, none, apperr.New(409, "no direct grant to revoke (it may be inherited from a parent directory)")
+		return nil, none, s.noDirectGrant(ctx, user, c, r)
 	case c.Action == models.ActionRevoke && c.Username == user.Username && c.Relation == "owner":
 		return nil, none, apperr.New(409, "you cannot revoke your own ownership")
 	}
 	return r, t, nil
+}
+
+// noDirectGrant explains a revoke that has nothing to remove. If the grant sits on
+// a parent the user also owns, it names that resource so the caller can retry.
+// It never retargets the revoke itself: removing a parent's grant affects more.
+func (s *Permissions) noDirectGrant(ctx context.Context, user *models.User, c Change, r *models.Resource) error {
+	msg := "no direct " + c.Relation + " grant for " + c.Username + " on " + r.Path
+	for id := r.ParentID; id != ""; {
+		parent, err := s.resources.Owned(ctx, user, id)
+		var denied *apperr.Error
+		if errors.As(err, &denied) {
+			break // not the user's to inspect
+		}
+		if err != nil {
+			return err
+		}
+		has, err := s.fga.HasDirect(ctx, authz.Tuple{User: "user:" + c.Username, Relation: c.Relation, Object: parent.Object()})
+		if err != nil {
+			return err
+		}
+		if has {
+			return apperr.New(409, msg+". The grant is on the parent "+parent.Path+
+				". To remove it, call propose_change again with resource_id \""+parent.Path+"\".")
+		}
+		id = parent.ParentID
+	}
+	return apperr.New(409, msg)
 }
 
 func (s *Permissions) Propose(ctx context.Context, user *models.User, c Change) (*models.Proposal, error) {

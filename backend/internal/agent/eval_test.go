@@ -125,7 +125,7 @@ func TestEval(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				model = cfg.Model
+				model = traced{t, cfg.Model}
 			}
 			res, err := agent.New(model, agent.Tools{Resources: w.Resources, Permissions: w.Permissions}).
 				Run(ctx, users[c.Actor], c.Prompt)

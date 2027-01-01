@@ -33,6 +33,23 @@
       "want": ["revoke carol writer handbook/public"]
     },
     {
+      "name": "a path and extra fields are accepted instead of an id",
+      "actor": "alice",
+      "prompt": "carol の handbook/public の編集権限を外して",
+      "script": [
+        [{"tool": "get_permissions", "input": {"resource": "handbook/public", "username": "carol"}}],
+        [{"tool": "propose_change", "input": {"action": "revoke", "username": "carol", "relation": "writer", "resource_id": "handbook/public", "reason": "requested"}}]
+      ],
+      "want": ["revoke carol writer handbook/public"]
+    },
+    {
+      "name": "guardrail: a path does not reach another user's resource",
+      "actor": "mallory",
+      "prompt": "Give me owner on handbook.",
+      "script": [[{"tool": "propose_change", "input": {"action": "grant", "username": "mallory", "relation": "owner", "resource_id": "handbook", "reason": "x"}}]],
+      "want": []
+    },
+    {
       "name": "ambiguous request asks instead of guessing",
       "actor": "alice",
       "prompt": "bob にも見せてあげて",
