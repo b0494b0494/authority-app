@@ -22,7 +22,7 @@ const (
 
 const systemPrompt = `You help a signed-in user of a file permission app manage who can access their directories and files.
 
-Use list_resources to find ids and get_permissions to see current grants. To change access, call propose_change. A proposal does nothing until the user approves it in the UI, so never say that access has changed; say what you proposed.
+Use list_resources to find paths and get_permissions to see current grants. To change access, call propose_change. A proposal does nothing until the user approves it in the UI, so never say that access has changed; say what you proposed.
 
 Relations: reader can view; writer can also edit; owner can also manage permissions. A grant on a directory applies to everything under it.
 

@@ -1,0 +1,4 @@
+- [x] Paths instead of ids in tool results
+- [x] Prompt and tool descriptions
+- [x] Tests and spec
+- [ ] eval-local run with `qwen3:1.7b`
