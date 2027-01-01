@@ -5,7 +5,8 @@ package agent_test
 //
 // By default the model is replaced by the case's script, so the run is offline
 // and free and grades the harness: tools, permission checks, approval gate.
-// With EVAL_LIVE=1 the same cases grade the real model, which costs money.
+// With EVAL_LIVE=1 the same cases grade the real model: Claude, which costs money,
+// or a local one with AGENT_PROVIDER=ollama OLLAMA_URL=http://localhost:11434.
 
 import (
 	"context"
@@ -114,11 +115,17 @@ func TestEval(t *testing.T) {
 
 			var model agent.Model = &scripted{t: t, turns: c.Script, paths: paths}
 			if live {
-				id := os.Getenv("AGENT_MODEL")
-				if id == "" {
-					id = "claude-opus-5-6"
+				env := func(k string) string {
+					if k == "AGENT_PROVIDER" && os.Getenv(k) == "" {
+						return agent.ProviderAnthropic
+					}
+					return os.Getenv(k)
 				}
-				model = agent.NewClaude(id)
+				cfg, err := agent.FromEnv(env)
+				if err != nil {
+					t.Fatal(err)
+				}
+				model = cfg.Model
 			}
 			res, err := agent.New(model, agent.Tools{Resources: w.Resources, Permissions: w.Permissions}).
 				Run(ctx, users[c.Actor], c.Prompt)

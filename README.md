@@ -3,7 +3,7 @@
 File and directory permissions with [OpenFGA](https://openfga.dev/), plus an assistant that turns
 plain-language requests into permission changes **that you approve before they apply**.
 
-Built with Go (Gin, GORM, SQLite), Next.js (React, Material UI), OpenFGA and the Claude API.
+Built with Go (Gin, GORM, SQLite), Next.js (React, Material UI), OpenFGA, and Claude or a local model.
 
 ## Features
 
@@ -32,8 +32,8 @@ sequenceDiagram
 The model has no tool that changes permissions, and its tools act only as the signed-in user.
 A request is limited to 2000 bytes, 8 model turns, 10 proposals and 2 minutes.
 
-Your request and the names of resources you can read are sent to the Claude API, which is billed
-to your API account.
+With Claude, your request and the names of resources you can read are sent to the Claude API,
+which is billed to your API account. With a [local model](#local-model) they stay on your machine.
 
 ## Quick start
 
@@ -53,20 +53,42 @@ docker compose up --build
 Open <http://localhost:3000>. Register two users (say `alice` and `bob`), log in as `alice`,
 upload a zip, then ask: "let bob read handbook/public" (use a folder from your zip).
 
+## Local model
+
+You can run the assistant on [Ollama](https://ollama.com/) instead of Claude, with no API key.
+Set `AGENT_PROVIDER=ollama` in `.env`, then:
+
+```bash
+docker compose --profile local-llm up --build -d
+```
+
+```bash
+docker compose exec ollama ollama pull qwen3:1.7b
+```
+
+The first start downloads the Ollama image (about 2.6 GB on arm64) and the model (about 1.4 GB).
+
+Expect slow answers: Docker on macOS cannot use the GPU, so the model runs on the CPU (limited to
+4 cores). Give Docker at least 6 GB of memory. A small model also picks tools less reliably than
+Claude. Nothing is applied without your approval, but read each proposal before approving it.
+Use `AGENT_MODEL` to try a larger model.
+
 ## Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `JWT_SECRET` | required | Signs login tokens; at least 32 bytes |
-| `ANTHROPIC_API_KEY` | none | Enables the assistant |
-| `AGENT_MODEL` | `claude-opus-5-6` | Claude model the assistant uses |
+| `ANTHROPIC_API_KEY` | none | Enables the assistant with Claude |
+| `AGENT_PROVIDER` | `anthropic` if a key is set | `anthropic` or `ollama` |
+| `AGENT_MODEL` | `claude-opus-5-6` or `qwen3:1.7b` | Model the assistant uses |
+| `OLLAMA_URL` | `http://ollama:11434` | Ollama server |
 | `FGA_API_URL` | `http://openfga:8080` | OpenFGA HTTP API |
 | `DB_PATH` | `test.db` | SQLite file |
 | `PORT` | `8080` | Backend port |
 | `CORS_ORIGIN` | `http://localhost:3000` | Origin allowed to call the backend |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8080` | Backend URL used by the frontend |
 
-The compose file passes only the first three to the backend.
+The compose file passes only the first four to the backend.
 
 ## API
 
@@ -119,6 +141,12 @@ model. To grade the real model (this costs money):
 
 ```bash
 cd backend && EVAL_LIVE=1 go test ./internal/agent -run TestEval -v
+```
+
+To grade a local model, which is free but slow:
+
+```bash
+cd backend && EVAL_LIVE=1 AGENT_PROVIDER=ollama OLLAMA_URL=http://localhost:11434 go test ./internal/agent -run TestEval -v -timeout 60m
 ```
 
 ### Specs

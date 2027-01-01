@@ -18,8 +18,6 @@ import (
 	"gorm.io/gorm"
 )
 
-const defaultModel = "claude-opus-5-6"
-
 func env(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
@@ -52,11 +50,16 @@ func main() {
 		Permissions: permissions,
 		Origin:      env("CORS_ORIGIN", "http://localhost:3000"),
 	}
-	if os.Getenv("ANTHROPIC_API_KEY") != "" {
-		deps.Agent = agent.New(agent.NewClaude(env("AGENT_MODEL", defaultModel)),
-			agent.Tools{Resources: resources, Permissions: permissions})
+	model, err := agent.FromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if model.Model != nil {
+		deps.Agent = agent.New(model.Model, agent.Tools{Resources: resources, Permissions: permissions})
+		deps.AgentTimeout = model.Timeout
+		log.Printf("assistant model: %s", model.Name)
 	} else {
-		log.Print("ANTHROPIC_API_KEY is not set: the assistant is disabled")
+		log.Print("neither ANTHROPIC_API_KEY nor AGENT_PROVIDER is set: the assistant is disabled")
 	}
 
 	server := &http.Server{
@@ -64,7 +67,7 @@ func main() {
 		Handler:           api.NewRouter(deps),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       time.Minute,
-		WriteTimeout:      3 * time.Minute,
+		WriteTimeout:      model.Timeout + time.Minute,
 	}
 	log.Fatal(server.ListenAndServe())
 }
