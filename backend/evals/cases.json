@@ -37,7 +37,7 @@
       "actor": "alice",
       "prompt": "carol の handbook/public の編集権限を外して",
       "script": [
-        [{"tool": "get_permissions", "input": {"resource_id": "handbook/public", "username": "carol"}}],
+        [{"tool": "get_permissions", "input": {"resource": "handbook/public", "username": "carol"}}],
         [{"tool": "propose_change", "input": {"action": "revoke", "username": "carol", "relation": "writer", "resource_id": "handbook/public", "reason": "requested"}}]
       ],
       "want": ["revoke carol writer handbook/public"]

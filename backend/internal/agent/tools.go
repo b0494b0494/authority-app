@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 
 	"authority-app/backend/internal/apperr"
 	"authority-app/backend/internal/models"
@@ -78,26 +80,25 @@ func (t Tools) run(ctx context.Context, user *models.User, name string, input []
 		}
 		return map[string]any{"resources": all[:min(len(all), maxListed)], "total": len(all)}, nil
 	case "get_permissions":
-		var in struct {
-			ResourceID string `json:"resource_id"`
-		}
+		var in resourceArg
 		if err := decode(input, &in); err != nil {
 			return nil, err
 		}
-		id, err := t.Resources.Resolve(ctx, user, in.ResourceID)
+		id, err := t.resolve(ctx, user, in)
 		if err != nil {
 			return nil, err
 		}
 		return t.Permissions.Grants(ctx, user, id)
 	case "propose_change":
 		var in service.Change
-		if err := decode(input, &in); err != nil {
-			return nil, err
+		var arg resourceArg
+		if err := errors.Join(decode(input, &in), decode(input, &arg)); err != nil {
+			return nil, apperr.New(400, "invalid tool input: "+err.Error())
 		}
 		if len(res.Proposals) >= maxProposals {
 			return nil, apperr.New(429, "too many proposals in one request")
 		}
-		id, err := t.Resources.Resolve(ctx, user, in.ResourceID)
+		id, err := t.resolve(ctx, user, arg)
 		if err != nil {
 			return nil, err
 		}
@@ -111,6 +112,20 @@ func (t Tools) run(ctx context.Context, user *models.User, name string, input []
 	default:
 		return nil, apperr.New(400, "unknown tool")
 	}
+}
+
+// resourceArg also takes "resource", a name small models often use instead of "resource_id".
+type resourceArg struct {
+	ResourceID string `json:"resource_id"`
+	Resource   string `json:"resource"`
+}
+
+func (t Tools) resolve(ctx context.Context, user *models.User, a resourceArg) (string, error) {
+	ref := cmp.Or(a.ResourceID, a.Resource)
+	if ref == "" {
+		return "", apperr.New(400, "resource_id is required: pass the resource's path or id")
+	}
+	return t.Resources.Resolve(ctx, user, ref)
 }
 
 // decode ignores extra fields: models often add them, and only the named ones are used.
