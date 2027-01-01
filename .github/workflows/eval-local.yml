@@ -1,0 +1,52 @@
+# Grades a local model with the agent evals, on a GitHub runner instead of your machine.
+# Start it from the Actions tab. It runs on the CPU, so it is slow.
+name: eval-local
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Ollama model
+        default: qwen3:1.7b
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODEL: ${{ inputs.model }} # passed through the environment so it is never parsed as script
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache-dependency-path: backend/go.sum
+      - name: Start Ollama
+        run: |
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 ollama/ollama:0.40.26
+          curl -sf --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:11434/api/version
+      - name: Pull the model
+        run: docker exec ollama ollama pull "$MODEL"
+      - name: Run the evals
+        working-directory: backend
+        env:
+          EVAL_LIVE: "1"
+          AGENT_PROVIDER: ollama
+          OLLAMA_URL: http://127.0.0.1:11434
+        run: |
+          set -o pipefail
+          AGENT_MODEL="$MODEL" go test ./internal/agent -run TestEval -v -count=1 -timeout 75m | tee eval.txt
+      - name: Summarize
+        if: always()
+        working-directory: backend
+        run: |
+          {
+            echo "### Evals with $MODEL"
+            echo '```'
+            grep -E -- '--- (PASS|FAIL|SKIP)|proposals =|reply:' eval.txt || echo "no results"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
