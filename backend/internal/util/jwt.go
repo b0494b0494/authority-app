@@ -1,31 +1,45 @@
 package util
 
 import (
+	"errors"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 )
 
-var jwtKey = []byte("my_secret_key") // In a real app, use an environment variable
+const (
+	MinSecretLen = 32
+	tokenTTL     = time.Hour
+)
 
-func GenerateToken(username string) (string, error) {
-	expirationTime := time.Now().Add(5 * time.Minute)
-	claims := jwt.MapClaims{
-		"username": username,
-		"exp":        expirationTime.Unix(),
+type Tokens struct{ key []byte }
+
+func NewTokens(secret string) (*Tokens, error) {
+	if len(secret) < MinSecretLen {
+		return nil, errors.New("JWT_SECRET must be at least 32 bytes")
 	}
-
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	tokenString, err := token.SignedString(jwtKey)
-	return tokenString, err
+	return &Tokens{key: []byte(secret)}, nil
 }
 
-func ValidateToken(tokenString string) (*jwt.Token, error) {
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, jwt.ErrSignatureInvalid
-		}
-		return jwtKey, nil
-	})
-	return token, err
+func (t *Tokens) Issue(username string) (string, error) {
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Subject:   username,
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenTTL)),
+	}).SignedString(t.key)
+}
+
+// Verify returns the username a valid token was issued to.
+func (t *Tokens) Verify(token string) (string, error) {
+	var claims jwt.RegisteredClaims
+	_, err := jwt.ParseWithClaims(token, &claims,
+		func(*jwt.Token) (any, error) { return t.key, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithExpirationRequired())
+	if err != nil {
+		return "", err
+	}
+	if claims.Subject == "" {
+		return "", errors.New("token has no subject")
+	}
+	return claims.Subject, nil
 }

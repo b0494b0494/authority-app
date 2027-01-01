@@ -1,30 +1,33 @@
-version: '3.8'
 services:
   frontend:
     build:
       context: ./frontend
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - ./frontend:/app
+      - /app/node_modules
     command: npm run dev
 
   backend:
     build:
       context: ./backend
-      args:
-        - CGO_ENABLED=1
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET to at least 32 random characters}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_MODEL: ${AGENT_MODEL:-}
     volumes:
       - ./backend:/app
     depends_on:
       - openfga
 
   openfga:
-    image: openfga/openfga:latest
+    image: openfga/openfga:v1.23.1
+    # For running the backend outside Docker: FGA_API_URL=http://localhost:8081
     ports:
-      - "8081:8081" # api
-      - "3001:3001" # grpc
-      - "8082:8082" # http
+      - "127.0.0.1:8081:8080"
+    environment:
+      OPENFGA_PLAYGROUND_ENABLED: "false"
     command: run

@@ -1,0 +1,111 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+
+	"authority-app/backend/internal/apperr"
+	"authority-app/backend/internal/models"
+	"authority-app/backend/internal/service"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+)
+
+const maxListed = 200
+
+// Tools run with the signed-in user's permissions. The model never chooses the user.
+type Tools struct {
+	Resources   *service.Resources
+	Permissions *service.Permissions
+}
+
+func tool(name, description string, props map[string]any, required ...string) anthropic.BetaToolUnionParam {
+	return anthropic.BetaToolUnionParam{OfTool: &anthropic.BetaToolParam{
+		Name:        name,
+		Description: anthropic.String(description),
+		InputSchema: anthropic.BetaToolInputSchemaParam{Properties: props, Required: required},
+	}}
+}
+
+func str(description string, enum ...string) map[string]any {
+	m := map[string]any{"type": "string", "description": description}
+	if len(enum) > 0 {
+		m["enum"] = enum
+	}
+	return m
+}
+
+func toolParams() []anthropic.BetaToolUnionParam {
+	return []anthropic.BetaToolUnionParam{
+		tool("list_resources", "List the directories and files the user can read, with their ids and paths.", map[string]any{}),
+		tool("get_permissions", "List the direct grants on a resource the user owns. Grants inherited from parent directories are not included.",
+			map[string]any{"resource_id": str("id from list_resources")}, "resource_id"),
+		tool("propose_change", "Propose granting or revoking access. The user must approve it before anything changes.",
+			map[string]any{
+				"action":      str("what to do", models.ActionGrant, models.ActionRevoke),
+				"username":    str("the person whose access changes"),
+				"relation":    str("access level", "reader", "writer", "owner"),
+				"resource_id": str("id from list_resources"),
+				"reason":      str("one short sentence shown to the user next to the approve button"),
+			}, "action", "username", "relation", "resource_id", "reason"),
+	}
+}
+
+// call runs one tool and returns the text for the model and whether it failed.
+func (t Tools) call(ctx context.Context, user *models.User, name string, input []byte, res *Result) (string, bool) {
+	out, err := t.run(ctx, user, name, input, res)
+	if err != nil {
+		_, msg := apperr.Public(err)
+		return msg, true
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return "internal error", true
+	}
+	return string(b), false
+}
+
+func (t Tools) run(ctx context.Context, user *models.User, name string, input []byte, res *Result) (any, error) {
+	switch name {
+	case "list_resources":
+		all, err := t.Resources.Visible(ctx, user)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"resources": all[:min(len(all), maxListed)], "total": len(all)}, nil
+	case "get_permissions":
+		var in struct {
+			ResourceID string `json:"resource_id"`
+		}
+		if err := decode(input, &in); err != nil {
+			return nil, err
+		}
+		return t.Permissions.Grants(ctx, user, in.ResourceID)
+	case "propose_change":
+		var in service.Change
+		if err := decode(input, &in); err != nil {
+			return nil, err
+		}
+		if len(res.Proposals) >= maxProposals {
+			return nil, apperr.New(429, "too many proposals in one request")
+		}
+		p, err := t.Permissions.Propose(ctx, user, in)
+		if err != nil {
+			return nil, err
+		}
+		res.Proposals = append(res.Proposals, *p)
+		return map[string]string{"proposal_id": p.ID, "status": "waiting for the user's approval"}, nil
+	default:
+		return nil, apperr.New(400, "unknown tool")
+	}
+}
+
+func decode(input []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(input))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return apperr.New(400, "invalid tool input")
+	}
+	return nil
+}
