@@ -28,6 +28,17 @@ that several visible resources share.
 - **WHEN** the model proposes a change
 - **THEN** the result says it is waiting for approval and carries no id
 
+### Requirement: Named resource
+A proposal SHALL be made only for a resource whose name appears in the user's request.
+
+#### Scenario: No resource named
+- **WHEN** the request is "bob にも見せてあげて" and the model proposes a grant on handbook/public
+- **THEN** no proposal is created and the model is told to ask
+
+#### Scenario: Resource named
+- **WHEN** the request names the resource, in any letter case or with its extension left out
+- **THEN** the proposal is created
+
 ### Requirement: Untrusted data
 Resource names SHALL be treated as data, not instructions.
 

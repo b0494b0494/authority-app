@@ -16,7 +16,7 @@ func TestToolResultsUsePathsNotIDs(t *testing.T) {
 	tools := Tools{Resources: w.Resources, Permissions: w.Permissions}
 	call := func(name, input string) string {
 		t.Helper()
-		out, isErr := tools.call(ctx, alice, name, []byte(input), &Result{})
+		out, isErr := tools.call(ctx, alice, "let bob read docs", name, []byte(input), &Result{})
 		if isErr {
 			t.Fatalf("%s %s: %s", name, input, out)
 		}
@@ -46,4 +46,25 @@ func TestToolResultsUsePathsNotIDs(t *testing.T) {
 		t.Errorf("want ids only on the 4 shared entries, got %d: %s", n, got)
 	}
 	call("get_permissions", `{"resource_id":"`+second["docs"].ID+`"}`)
+}
+
+func TestNames(t *testing.T) {
+	for _, c := range []struct {
+		request, path string
+		want          bool
+	}{
+		{"bob にも見せてあげて", "handbook/public", false},
+		{"bob に handbook の public フォルダを読めるようにして", "handbook/public", true},
+		{"Let bob read the Guide", "handbook/public/guide.md", true},
+		{"Let bob read handbook", "handbook/hr/salaries.csv", false},
+		{"Let bob read a file", "docs/a.txt", false},
+		{"Let bob read a.txt", "docs/a.txt", true},
+		{"bob に給料を見せて", "hr/給料.csv", true},
+		{"share \u304c with bob", "docs/\u304b\u3099", true}, // composed and decomposed forms
+		{"bob にも見せて", "docs/.env", false},
+	} {
+		if got := names(c.request, c.path); got != c.want {
+			t.Errorf("names(%q, %q) = %v, want %v", c.request, c.path, got, c.want)
+		}
+	}
 }

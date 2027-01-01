@@ -97,7 +97,7 @@ func (a *Agent) Run(ctx context.Context, user *models.User, message string) (*Re
 				if err != nil {
 					return nil, err
 				}
-				out, isErr := a.tools.call(ctx, user, b.Name, input, res)
+				out, isErr := a.tools.call(ctx, user, message, b.Name, input, res)
 				results = append(results, anthropic.NewBetaToolResultBlock(b.ID, out, isErr))
 			}
 		}
