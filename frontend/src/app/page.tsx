@@ -3,9 +3,13 @@
 import { useState, useCallback } from 'react';
 import axios from 'axios';
 import { useDropzone } from 'react-dropzone';
+import AgentPanel from './AgentPanel';
 import { Button, TextField, Typography, Container, Box, Paper, Alert } from '@mui/material';
 
+const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8080';
+
 export default function Home() {
+  const [uploads, setUploads] = useState(0);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
@@ -14,7 +18,7 @@ export default function Home() {
 
   const handleRegister = async () => {
     try {
-      const response = await axios.post('http://localhost:8080/register', {
+      const response = await axios.post(`${API}/register`, {
         username,
         password,
       });
@@ -26,7 +30,7 @@ export default function Home() {
 
   const handleLogin = async () => {
     try {
-      const response = await axios.post('http://localhost:8080/login', {
+      const response = await axios.post(`${API}/login`, {
         username,
         password,
       });
@@ -34,19 +38,6 @@ export default function Home() {
       setMessage('Login successful!');
     } catch (error: any) {
       setMessage(error.response?.data?.error || 'Login failed');
-    }
-  };
-
-  const handleProtected = async () => {
-    try {
-      const response = await axios.get('http://localhost:8080/protected', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      setMessage(response.data.message);
-    } catch (error: any) {
-      setMessage(error.response?.data?.error || 'Access to protected route failed');
     }
   };
 
@@ -77,7 +68,7 @@ export default function Home() {
     formData.append('file', selectedFile);
 
     try {
-      const response = await axios.post('http://localhost:8080/upload', formData, {
+      const response = await axios.post(`${API}/upload`, formData, {
         headers: {
           'Content-Type': 'multipart/form-data',
           Authorization: `Bearer ${token}`,
@@ -85,6 +76,7 @@ export default function Home() {
       });
       setMessage(response.data.message);
       setSelectedFile(null); // Clear selected file after successful upload
+      setUploads((n) => n + 1);
     } catch (error: any) {
       setMessage(error.response?.data?.error || 'File upload failed');
     }
@@ -148,16 +140,6 @@ export default function Home() {
 
           {token && (
             <Box sx={{ mt: 3, textAlign: 'center' }}>
-              <Button
-                fullWidth
-                variant="contained"
-                color="secondary"
-                onClick={handleProtected}
-                sx={{ mb: 2 }}
-              >
-                Access Protected Route
-              </Button>
-
               <Paper
                 {...getRootProps()}
                 sx={{
@@ -200,11 +182,7 @@ export default function Home() {
             </Alert>
           )}
 
-          {token && (
-            <Typography variant="caption" display="block" sx={{ mt: 2, wordBreak: 'break-all' }}>
-              Token: {token}
-            </Typography>
-          )}
+          {token && <AgentPanel api={API} token={token} version={uploads} />}
         </Paper>
       </Box>
     </Container>

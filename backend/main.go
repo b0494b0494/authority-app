@@ -1,169 +1,70 @@
 package main
 
 import (
+	"context"
 	"log"
+	"net/http"
+	"os"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"github.com/gin-contrib/cors"
-	"github.com/golang-jwt/jwt/v5"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
-
+	"authority-app/backend/internal/agent"
+	"authority-app/backend/internal/api"
+	"authority-app/backend/internal/authz"
 	"authority-app/backend/internal/models"
-	"authority-app/backend/internal/openfga"
-	"authority-app/backend/internal/repository"
 	"authority-app/backend/internal/service"
 	"authority-app/backend/internal/util"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
-func AuthMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		tokenString := c.GetHeader("Authorization")
-		if tokenString == "" {
-			c.JSON(401, gin.H{"error": "Authorization header required"})
-			c.Abort()
-			return
-		}
+const defaultModel = "claude-opus-5-6"
 
-		tokenString = tokenString[len("Bearer "):] // Remove "Bearer " prefix
-
-		token, err := util.ValidateToken(tokenString)
-		if err != nil {
-			c.JSON(401, gin.H{"error": "Invalid token"})
-			c.Abort()
-			return
-		}
-
-		if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-			c.Set("username", claims["username"])
-			c.Next()
-		} else {
-			c.JSON(401, gin.H{"error": "Invalid token"})
-			c.Abort()
-		}
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
 	}
+	return fallback
 }
 
 func main() {
-	// Initialize database
-	db, err := gorm.Open(sqlite.Open("test.db"), &gorm.Config{})
+	tokens, err := util.NewTokens(os.Getenv("JWT_SECRET"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	db, err := gorm.Open(sqlite.Open(env("DB_PATH", "test.db")), &gorm.Config{TranslateError: true})
 	if err != nil {
 		log.Fatalf("failed to connect database: %v", err)
 	}
-
-	// Migrate the schema
-	db.AutoMigrate(&models.User{})
-
-	// Seed a default user if none exists
-	var count int64
-	db.Model(&models.User{}).Count(&count)
-	if count == 0 {
-		hashedPassword, err := util.HashPassword("password")
-		if err != nil {
-			log.Fatalf("failed to hash default password: %v", err)
-		}
-		defaultUser := models.User{Username: "testuser", Password: hashedPassword}
-		if err := db.Create(&defaultUser).Error; err != nil {
-			log.Fatalf("failed to create default user: %v", err)
-		}
-		log.Println("Default user 'testuser' created with password 'password'")
+	if err := db.AutoMigrate(&models.User{}, &models.Resource{}, &models.Proposal{}); err != nil {
+		log.Fatalf("failed to migrate: %v", err)
 	}
-
-	// Initialize OpenFGA client
-	fgaClient, err := openfga.NewFGAClient()
+	fga, err := authz.NewFGA(context.Background(), env("FGA_API_URL", "http://openfga:8080"), "model.json")
 	if err != nil {
-		log.Fatalf("failed to initialize OpenFGA client: %v", err)
+		log.Fatalf("failed to initialize OpenFGA: %v", err)
 	}
 
-	// Initialize repositories
-	userRepo := repository.NewUserRepository(db)
+	resources := service.NewResources(db, fga)
+	permissions := service.NewPermissions(db, fga, resources)
+	deps := api.Deps{
+		Auth:        service.NewAuth(db, tokens),
+		Resources:   resources,
+		Permissions: permissions,
+		Origin:      env("CORS_ORIGIN", "http://localhost:3000"),
+	}
+	if os.Getenv("ANTHROPIC_API_KEY") != "" {
+		deps.Agent = agent.New(agent.NewClaude(env("AGENT_MODEL", defaultModel)),
+			agent.Tools{Resources: resources, Permissions: permissions})
+	} else {
+		log.Print("ANTHROPIC_API_KEY is not set: the assistant is disabled")
+	}
 
-	// Initialize services
-	authService := service.NewAuthService(userRepo)
-	uploadService := service.NewUploadService(fgaClient)
-
-	r := gin.Default()
-
-	// CORS middleware
-	r.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{"http://localhost:3000"},
-		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
-		ExposeHeaders:    []string{"Content-Length"},
-		AllowCredentials: true,
-		MaxAge:           12 * time.Hour,
-	}))
-
-	// User registration endpoint
-	r.POST("/register", func(c *gin.Context) {
-		var input struct {
-			Username string `json:"username" binding:"required"`
-			Password string `json:"password" binding:"required"`
-		}
-
-		if err := c.ShouldBindJSON(&input); err != nil {
-			c.JSON(400, gin.H{"error": err.Error()})
-			return
-		}
-
-		if err := authService.Register(input.Username, input.Password); err != nil {
-			c.JSON(500, gin.H{"error": err.Error()})
-			return
-		}
-
-		c.JSON(200, gin.H{"message": "User registered successfully"})
-	})
-
-	// User login endpoint
-	r.POST("/login", func(c *gin.Context) {
-		var input struct {
-			Username string `json:"username" binding:"required"`
-			Password string `json:"password" binding:"required"`
-		}
-
-		if err := c.ShouldBindJSON(&input); err != nil {
-			c.JSON(400, gin.H{"error": err.Error()})
-			return
-		}
-
-		tokenString, err := authService.Login(input.Username, input.Password)
-		if err != nil {
-			c.JSON(401, gin.H{"error": err.Error()})
-			return
-		}
-
-		c.JSON(200, gin.H{"token": tokenString})
-	})
-
-	// Protected endpoint
-	r.GET("/protected", AuthMiddleware(), func(c *gin.Context) {
-		username := c.MustGet("username").(string)
-		c.JSON(200, gin.H{"message": "Welcome to the protected area, " + username + "!"})
-	})
-
-	// Upload endpoint
-	r.POST("/upload", AuthMiddleware(), func(c *gin.Context) {
-		username := c.MustGet("username").(string)
-
-		file, err := c.FormFile("file")
-		if err != nil {
-			c.JSON(400, gin.H{"error": "Failed to get file"})
-			return
-		}
-
-		if err := uploadService.UploadAndExtract(file, username); err != nil {
-			c.JSON(500, gin.H{"error": err.Error()})
-			return
-		}
-
-		c.JSON(200, gin.H{"message": "File uploaded and extracted successfully! Owner tuple created."})
-	})
-
-	r.GET("/ping", func(c *gin.Context) {
-		c.JSON(200, gin.H{
-			"message": "pong",
-		})
-	})
-	r.Run() // listen and serve on 0.0.0.0:8080
+	server := &http.Server{
+		Addr:              ":" + env("PORT", "8080"),
+		Handler:           api.NewRouter(deps),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       time.Minute,
+		WriteTimeout:      3 * time.Minute,
+	}
+	log.Fatal(server.ListenAndServe())
 }

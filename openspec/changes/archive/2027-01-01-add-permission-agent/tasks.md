@@ -1,0 +1,6 @@
+- [x] Fix vulnerabilities and upgrade dependencies
+- [x] Resource tree, proposals, approval
+- [x] Agent loop and tools
+- [x] Approval UI
+- [x] Tests, offline evals, check script, CI
+- [ ] Live eval against the real model (needs an API key; costs money)

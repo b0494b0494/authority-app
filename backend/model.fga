@@ -5,13 +5,14 @@ type user
 
 type directory
   relations
-    define owner: [user]
-    define writer: [user] or owner
-    define reader: [user] or writer
+    define parent: [directory]
+    define owner: [user] or owner from parent
+    define writer: [user] or owner or writer from parent
+    define reader: [user] or writer or reader from parent
 
 type file
   relations
-    define owner: [user]
     define parent: [directory]
+    define owner: [user] or owner from parent
     define writer: [user] or owner or writer from parent
     define reader: [user] or writer or reader from parent
